@@ -1,0 +1,31 @@
+[package]
+name = "abacus-coach"
+version = "0.14.0"
+description = "A floating Japanese Soroban-style abacus for recording educational videos."
+authors = ["Abacus Coach"]
+edition = "2021"
+
+[lib]
+# The `_lib` suffix is required to make the library name unique when the
+# same crate also produces the `abacus-coach` binary (Tauri's mobile
+# targets link against the lib crate directly).
+name = "abacus_coach_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+# Small, fast release builds — this app has no heavy computation, so we
+# optimize for binary size and startup time.
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

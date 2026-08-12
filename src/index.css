@@ -1,0 +1,36 @@
+/* Global reset. This is a single-purpose floating tool window, not a
+   document, so we deliberately strip out text-selection, native drag
+   ghosts, and scrollbars that would look out of place while recording. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  /* WebView2 defaults its page background to opaque white; the window is
+     transparent (tauri.conf.json), so this has to be explicit or the whole
+     window renders as a white rectangle instead of see-through. */
+  background: transparent;
+}
+
+body {
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+img,
+svg {
+  -webkit-user-drag: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}

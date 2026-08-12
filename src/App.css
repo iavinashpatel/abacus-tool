@@ -1,0 +1,292 @@
+/* ============================================================
+   Abacus Coach — visual design
+   A faithful, classic soroban look: warm parchment background,
+   a bold black-bordered frame, copper rods, ivory beads, and
+   maroon serif digit labels above each rod — built to read
+   clearly on video.
+   ============================================================ */
+
+:root {
+  --paper: #ecdbab;
+  --paper-edge: #ddc588;
+  --ink: #1c140d;
+  --ink-soft: #4a3a26;
+  --maroon: #6e1420;
+  --rod-color: #c9762c;
+  --rod-color-dark: #8a4f1c;
+  --bead-hi: #fdfbf4;
+  --bead-lo: #d6cdb6;
+  --bead-edge: #8c8368;
+  --panel: rgba(28, 20, 13, 0.06);
+  --panel-border: rgba(28, 20, 13, 0.22);
+}
+
+.app {
+  /* The window itself (tauri.conf.json: "transparent": true) is see-through
+     by default — the only paper color visible anywhere is what AbacusCanvas
+     paints inside its own frame, so the abacus and the settings panel float
+     directly on the desktop (or whatever's behind the window, e.g.
+     screen-recording footage). The settings panel's image button lets the
+     user opt into a custom background instead, applied as an inline
+     background-image style on this element from App.tsx — this base rule
+     only sets the transparent default. */
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  color: var(--ink);
+  overflow: hidden;
+}
+
+/* ---------- drag / chrome ---------- */
+
+.drag-strip {
+  /* Doubles as a header band: sized to the corner-toolbar's pill exactly
+     (see .corner-toolbar) so it doesn't overlap the abacus canvas's own
+     number-label row underneath, without leaving slack above it either.
+     Must match DRAG_STRIP_H in App.tsx exactly, since that constant is
+     subtracted from the requested window height so the abacus content
+     still fits below it. */
+  height: 26px;
+  flex: 0 0 auto;
+  cursor: move;
+}
+
+/* ---------- stage / layout ---------- */
+/* Just the abacus now — the settings panel no longer docks beside it (see
+   .corner-toolbar), so this only needs to center its single child. Padding
+   keeps the canvas's own drop-shadow from getting clipped by .app's
+   overflow:hidden. The window itself (tauri.conf.json) is sized to hug this
+   content, so there's no excess parchment margin around it. */
+
+.stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 16px 10px 16px;
+}
+
+/* ---------- abacus canvas ---------- */
+/* The abacus itself is now drawn on a single <canvas> by AbacusCanvas.tsx
+   (verbatim, unmodified drawing/hit-testing logic) — this just centers
+   that canvas in the stage and gives it a resting shadow. */
+
+.abacus-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Opts out of .stage's align-items:center so it gets the full stage
+     height instead of shrink-wrapping to the canvas's current size — see
+     the .stage comment for why that self-referential measurement would
+     otherwise keep the abacus stuck small. */
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Safety net: if a scale is ever picked that doesn't quite fit (e.g. a
+     measurement race on first paint), this shows a scrollbar instead of
+     silently hard-clipping the abacus against .app's overflow:hidden. */
+  overflow: auto;
+}
+
+.abacus-wrap canvas {
+  box-shadow: 0 18px 40px rgba(28, 20, 13, 0.35);
+}
+
+/* ---------- corner toolbar ---------- */
+/* Three buttons (settings/minimize/close) anchored to the window's own
+   top-right corner via position:absolute — deliberately NOT part of the
+   .stage flex layout, so its position is fixed relative to the WINDOW
+   itself and can never be pushed off-screen or clipped by a content-driven
+   resize at any rod count or scale factor, unlike the old docked panel.
+   Sits inside the .drag-strip header band (z-index above it since the
+   drag-strip's data-tauri-drag-region would otherwise intercept clicks). */
+
+.corner-toolbar {
+  position: absolute;
+  /* Sits flush at the very top of the drag-strip band, padding doing the
+     work a top offset used to — see DRAG_STRIP_H in App.tsx, sized to
+     exactly fit this pill (22px buttons + 2px padding top/bottom). */
+  top: 0;
+  right: 6px;
+  z-index: 10;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 7px;
+  /* A solid dark chip behind the buttons, same treatment as
+     .settings-popover below — the window has no paper background of its
+     own (transparent by default), so on a light desktop/recording backdrop
+     the previous bare translucent-white buttons all but disappeared. This
+     guarantees contrast regardless of what's behind the window. */
+  background: rgba(20, 14, 9, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* The gear popover: floats below the toolbar, same absolute-anchoring
+   logic — anchored to the toolbar's own corner, not to canvas content. */
+
+.settings-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 4px;
+  border-radius: 9px;
+  background: rgba(28, 20, 13, 0.78);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.settings-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+}
+
+.settings-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--bead-hi);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.settings-btn svg {
+  width: 11px;
+  height: 11px;
+}
+
+.settings-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.settings-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.settings-btn--close:hover:not(:disabled) {
+  background: rgba(178, 40, 40, 0.55);
+  border-color: #d84a4a;
+}
+
+.settings-count {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 16px;
+  padding: 0 2px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--bead-hi);
+}
+
+/* Color-customization swatches (settings popover). A native
+   <input type="color"> can't have its browser-default padding/border fully
+   removed via CSS reset alone (esp. in Chromium/WebView2), so it's rendered
+   oversized and offset negative inside an overflow:hidden wrapper sized to
+   match .settings-btn — this crops the native chrome down to a clean square. */
+.color-swatch {
+  position: relative;
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+
+.color-swatch input[type='color'] {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+
+/* ---------- resize handles ---------- */
+
+.resize-handle {
+  position: absolute;
+  z-index: 50;
+}
+
+.edge-n,
+.edge-s {
+  left: 8px;
+  right: 8px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.edge-n {
+  top: 0;
+}
+.edge-s {
+  bottom: 0;
+}
+
+.edge-e,
+.edge-w {
+  top: 8px;
+  bottom: 8px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.edge-e {
+  right: 0;
+}
+.edge-w {
+  left: 0;
+}
+
+.edge-ne,
+.edge-nw,
+.edge-se,
+.edge-sw {
+  width: 12px;
+  height: 12px;
+}
+.edge-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+.edge-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+.edge-se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+.edge-sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
