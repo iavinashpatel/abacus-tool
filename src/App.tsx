@@ -9,6 +9,10 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import './App.css';
 
 const DEFAULT_ROD_COUNT = 13;
+// Shipped background image (public/default-background.png), shown until the
+// user explicitly changes or removes it — see the bgImage state below for
+// how "never touched" is told apart from "explicitly removed".
+const DEFAULT_BG_IMAGE = '/default-background.png';
 
 // Chrome around the canvas that isn't part of AbacusCanvas's own size math
 // — kept in sync with App.css (.stage padding, .drag-strip height) so the
@@ -76,15 +80,24 @@ export default function App() {
   const [scaleFactor, setScaleFactor] = useState(1);
   const [muted, setMuted] = useState(false);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
-  // Custom background image behind the abacus, in place of the default
-  // transparent window (tauri.conf.json: "transparent": true). Stored as a
-  // data URL and persisted in localStorage so it survives app restarts —
-  // this is a purely local/offline preference, no filesystem plugin needed.
+  // Background image behind the abacus, in place of the raw transparent
+  // window (tauri.conf.json: "transparent": true). Stored as a data URL (or
+  // DEFAULT_BG_IMAGE) and persisted in localStorage so it survives app
+  // restarts — a purely local/offline preference, no filesystem plugin
+  // needed. Three states share one string, told apart by the localStorage
+  // value itself:
+  //   - key absent      -> never touched -> shows DEFAULT_BG_IMAGE
+  //   - key === ''       -> explicitly removed -> transparent (null)
+  //   - key === data URL -> user's own custom image
+  // ('' is used instead of removeItem so "removed" persists as its own
+  // state rather than reverting to "never touched" on next launch.)
   const [bgImage, setBgImage] = useState<string | null>(() => {
     try {
-      return localStorage.getItem('abacus-bg-image');
+      const saved = localStorage.getItem('abacus-bg-image');
+      if (saved === null) return DEFAULT_BG_IMAGE;
+      return saved === '' ? null : saved;
     } catch {
-      return null;
+      return DEFAULT_BG_IMAGE;
     }
   });
   // Custom frame/rod/bead colors, passed through to AbacusCanvas's `colors`
@@ -369,8 +382,10 @@ export default function App() {
   const handleBackgroundChange = useCallback((dataUrl: string | null) => {
     setBgImage(dataUrl);
     try {
-      if (dataUrl) localStorage.setItem('abacus-bg-image', dataUrl);
-      else localStorage.removeItem('abacus-bg-image');
+      // '' (not removeItem) marks an explicit removal as its own persisted
+      // state — see the bgImage state comment above for why that's distinct
+      // from an absent key (never touched -> DEFAULT_BG_IMAGE).
+      localStorage.setItem('abacus-bg-image', dataUrl ?? '');
     } catch {
       // localStorage can throw (quota exceeded, private context) — the
       // background still applies for this session, it just won't persist.
