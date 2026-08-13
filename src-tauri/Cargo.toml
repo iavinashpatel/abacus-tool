@@ -1,6 +1,6 @@
 [package]
 name = "abacus-coach"
-version = "0.15.0"
+version = "0.16.0"
 description = "A floating Japanese Soroban-style abacus for recording educational videos."
 authors = ["Abacus Coach"]
 edition = "2021"
