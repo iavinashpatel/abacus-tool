@@ -1,0 +1,61 @@
+name: Release
+
+# Builds the Windows installer (NSIS + MSI) and publishes it as a GitHub
+# Release whenever a version tag is pushed — e.g.:
+#
+#   git tag v0.17.0
+#   git push origin v0.17.0
+#
+# The tag name must match src-tauri/tauri.conf.json's "version" (and
+# src-tauri/Cargo.toml's "version") prefixed with "v", matching how prior
+# releases (v0.14.0, v0.15.0, v0.16.0) were tagged.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  # Lets a maintainer re-run this from the Actions tab against an existing
+  # tag without having to re-push it (e.g. to retry a failed build).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and release (e.g. v0.17.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          releaseName: "Abacus Coach ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          releaseDraft: false
+          prerelease: false
