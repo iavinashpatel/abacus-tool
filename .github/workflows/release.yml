@@ -14,12 +14,15 @@ on:
   push:
     tags:
       - 'v*.*.*'
-  # Lets a maintainer re-run this from the Actions tab against an existing
-  # tag without having to re-push it (e.g. to retry a failed build).
+  # Lets a maintainer (or an automation without git tag-push access) kick
+  # off a release from the Actions tab without pushing a tag first —
+  # tauri-action/the GitHub Releases API creates the tag itself, pointing
+  # at whatever commit this run checks out (the branch picked at dispatch
+  # time, main by default).
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build and release (e.g. v0.17.0)'
+        description: 'Version tag to create and release (e.g. v0.17.0)'
         required: true
 
 permissions:
@@ -31,8 +34,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
