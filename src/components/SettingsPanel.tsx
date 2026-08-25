@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AbacusColors } from './AbacusCanvas'
+import type { AnnotationMode } from './AnnotationLayer'
 
 // input[type="color"] only accepts strict #rrggbb — the default rod color
 // is an rgba() (for its translucency), so this converts whatever's stored
@@ -36,6 +37,13 @@ interface SettingsPanelProps {
   colors: AbacusColors
   onColorsChange: (next: AbacusColors) => void
   onColorsReset: () => void
+  // Pencil/text annotation tools (see AnnotationLayer.tsx) — 'none' means
+  // neither is active and clicks pass through to the abacus underneath.
+  annotationMode: AnnotationMode
+  onSetAnnotationMode: (mode: AnnotationMode) => void
+  annotationColor: string
+  onAnnotationColorChange: (color: string) => void
+  onClearAnnotations: () => void
   onMinimize: () => void
   onClose: () => void
 }
@@ -131,6 +139,29 @@ function ResetIcon() {
     </svg>
   )
 }
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10.6 2.4 13.6 5.4 5.3 13.7 1.9 14.1 2.3 10.7Z" />
+      <path d="M9.1 3.9 12.1 6.9" />
+    </svg>
+  )
+}
+function TextIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 3.5h10M8 3.5v9" />
+    </svg>
+  )
+}
+function EraserIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10.5 2.5 14 6l-7 7H4L1.5 10.5Z" />
+      <path d="M4 13h10" />
+    </svg>
+  )
+}
 
 export default function SettingsPanel({
   rodCount, minRods, maxRods, onAddRod, onRemoveRod,
@@ -138,6 +169,7 @@ export default function SettingsPanel({
   muted, onToggleMute,
   hasBackground, onBackgroundChange,
   colors, onColorsChange, onColorsReset,
+  annotationMode, onSetAnnotationMode, annotationColor, onAnnotationColorChange, onClearAnnotations,
   onMinimize, onClose,
 }: SettingsPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -190,6 +222,24 @@ export default function SettingsPanel({
         onClick={() => setOpen((o) => !o)}
       >
         <GearIcon />
+      </button>
+      <button
+        type="button"
+        className={`settings-btn${annotationMode === 'pencil' ? ' settings-btn--active' : ''}`}
+        title="Pencil — draw anywhere on the window"
+        aria-pressed={annotationMode === 'pencil'}
+        onClick={() => onSetAnnotationMode(annotationMode === 'pencil' ? 'none' : 'pencil')}
+      >
+        <PencilIcon />
+      </button>
+      <button
+        type="button"
+        className={`settings-btn${annotationMode === 'text' ? ' settings-btn--active' : ''}`}
+        title="Text box — click anywhere to write a question or note"
+        aria-pressed={annotationMode === 'text'}
+        onClick={() => onSetAnnotationMode(annotationMode === 'text' ? 'none' : 'text')}
+      >
+        <TextIcon />
       </button>
       <button type="button" className="settings-btn" title="Minimize" onClick={onMinimize}>
         <MinimizeIcon />
@@ -278,6 +328,18 @@ export default function SettingsPanel({
             </label>
             <button type="button" className="settings-btn" title="Reset colors" onClick={onColorsReset}>
               <ResetIcon />
+            </button>
+          </div>
+          <div className="settings-row">
+            <label className="color-swatch" title="Pencil / text color">
+              <input
+                type="color"
+                value={toHexColor(annotationColor)}
+                onChange={(e) => onAnnotationColorChange(e.target.value)}
+              />
+            </label>
+            <button type="button" className="settings-btn" title="Clear annotations" onClick={onClearAnnotations}>
+              <EraserIcon />
             </button>
           </div>
         </div>

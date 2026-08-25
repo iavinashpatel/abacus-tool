@@ -228,6 +228,75 @@
   cursor: pointer;
 }
 
+.settings-btn--active {
+  background: rgba(110, 20, 32, 0.75);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+/* ---------- annotation layer (pencil + text tools) ---------- */
+/* Sits above .stage (which has no z-index of its own, so it paints below
+   any positioned element regardless of DOM order) but below the corner
+   toolbar/popover (z-index 10) and resize handles (z-index 50), so the
+   tool-switch buttons and window-edge resize stay reachable even while a
+   tool is active. pointer-events is toggled in AnnotationLayer.tsx itself
+   (none when no tool is selected, so clicks fall through to the abacus and
+   the drag strip underneath exactly as before this feature existed). */
+
+.annotation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+}
+
+.annotation-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.annotation-note-wrap {
+  position: absolute;
+}
+
+.annotation-note {
+  display: block;
+  min-width: 3ch;
+  max-width: 60vw;
+  background: transparent;
+  border: 1px dashed rgba(0, 0, 0, 0.35);
+  border-radius: 3px;
+  padding: 2px 5px;
+  font: 600 20px/1.25 Georgia, 'Times New Roman', serif;
+  resize: both;
+  overflow: hidden;
+}
+
+.annotation-note:focus {
+  outline: none;
+  border-color: rgba(0, 0, 0, 0.55);
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.annotation-note-remove {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(178, 40, 40, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  cursor: pointer;
+  padding: 0;
+}
+
 /* ---------- resize handles ---------- */
 
 .resize-handle {

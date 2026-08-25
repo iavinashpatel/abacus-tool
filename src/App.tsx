@@ -1,14 +1,17 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getCurrentWindow, currentMonitor } from '@tauri-apps/api/window';
 import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi';
 import { AbacusCanvas, deriveScale, MIN_RODS, MAX_RODS, canvasSize, DEFAULT_ABACUS_COLORS } from './components/AbacusCanvas';
 import type { AbacusCanvasHandle, AbacusColors } from './components/AbacusCanvas';
+import { AnnotationLayer } from './components/AnnotationLayer';
+import type { AnnotationLayerHandle, AnnotationMode } from './components/AnnotationLayer';
 import SettingsPanel from './components/SettingsPanel';
 import ResizeHandles from './components/ResizeHandles';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import './App.css';
 
 const DEFAULT_ROD_COUNT = 13;
+const DEFAULT_ANNOTATION_COLOR = '#b0202a';
 // Shipped background image (public/default-background.png), shown until the
 // user explicitly changes or removes it — see the bgImage state below for
 // how "never touched" is told apart from "explicitly removed".
@@ -111,6 +114,17 @@ export default function App() {
       return DEFAULT_ABACUS_COLORS;
     }
   });
+  // Pencil/text annotation tools (see AnnotationLayer.tsx) — persisted the
+  // same way as bgImage/colors above (a purely local/offline preference).
+  const [annotationMode, setAnnotationMode] = useState<AnnotationMode>('none');
+  const [annotationColor, setAnnotationColor] = useState<string>(() => {
+    try {
+      return localStorage.getItem('abacus-annotation-color') || DEFAULT_ANNOTATION_COLOR;
+    } catch {
+      return DEFAULT_ANNOTATION_COLOR;
+    }
+  });
+  const annotationRef = useRef<AnnotationLayerHandle>(null);
   const abacusRef = useRef<AbacusCanvasHandle>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   // Tracks the rod count the window was last sized for, so the effect below
@@ -411,6 +425,32 @@ export default function App() {
       // see handleColorsChange
     }
   }, []);
+  const handleAnnotationColorChange = useCallback((next: string) => {
+    setAnnotationColor(next);
+    try {
+      localStorage.setItem('abacus-annotation-color', next);
+    } catch {
+      // see handleColorsChange
+    }
+  }, []);
+  const handleClearAnnotations = useCallback(() => annotationRef.current?.clear(), []);
+
+  // While a tool is active, the annotation layer covers the whole window
+  // (including the drag strip) to catch clicks anywhere — Escape is the
+  // quick way back to 'none' so dragging/closing the window works again
+  // without having to reach for the toolbar. Ignored while typing into a
+  // text box, so it dismisses the box's own focus (via its blur handler)
+  // instead of yanking the tool out from under whatever's being written.
+  useEffect(() => {
+    if (annotationMode === 'none') return;
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
+      if (e.key === 'Escape') setAnnotationMode('none');
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [annotationMode]);
 
   useKeyboardShortcuts({
     onReset: handleReset,
@@ -456,9 +496,15 @@ export default function App() {
         colors={colors}
         onColorsChange={handleColorsChange}
         onColorsReset={handleColorsReset}
+        annotationMode={annotationMode}
+        onSetAnnotationMode={setAnnotationMode}
+        annotationColor={annotationColor}
+        onAnnotationColorChange={handleAnnotationColorChange}
+        onClearAnnotations={handleClearAnnotations}
         onMinimize={handleMinimize}
         onClose={handleClose}
       />
+      <AnnotationLayer ref={annotationRef} mode={annotationMode} color={annotationColor} />
       <ResizeHandles />
     </div>
   );
