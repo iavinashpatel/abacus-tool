@@ -154,6 +154,15 @@ function TextIcon() {
     </svg>
   )
 }
+function MoveIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 1.5v13M1.5 8h13" />
+      <path d="M8 1.5 5.8 3.7M8 1.5l2.2 2.2M8 14.5l-2.2-2.2M8 14.5l2.2-2.2" />
+      <path d="M1.5 8l2.2-2.2M1.5 8l2.2 2.2M14.5 8l-2.2-2.2M14.5 8l-2.2 2.2" />
+    </svg>
+  )
+}
 function EraserIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -240,6 +249,15 @@ export default function SettingsPanel({
         onClick={() => onSetAnnotationMode(annotationMode === 'text' ? 'none' : 'text')}
       >
         <TextIcon />
+      </button>
+      <button
+        type="button"
+        className={`settings-btn${annotationMode === 'move' ? ' settings-btn--active' : ''}`}
+        title="Move — drag an existing pencil line to reposition it"
+        aria-pressed={annotationMode === 'move'}
+        onClick={() => onSetAnnotationMode(annotationMode === 'move' ? 'none' : 'move')}
+      >
+        <MoveIcon />
       </button>
       <button type="button" className="settings-btn" title="Minimize" onClick={onMinimize}>
         <MinimizeIcon />

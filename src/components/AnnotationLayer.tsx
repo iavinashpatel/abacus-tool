@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 
-// Two independent annotation tools layered on top of the whole window so a
-// teacher can mark up the abacus + background while recording:
+// Annotation tools layered on top of the whole window so a teacher can mark
+// up the abacus + background while recording:
 //   - 'pencil': freehand strokes on a <canvas>, same click-and-drag model as
 //     the bead canvas itself.
 //   - 'text': click anywhere to drop an editable text box (for writing out
 //     the question being explained), typed into directly, no modal/dialog.
+//   - 'move': click-and-drag an already-drawn stroke to reposition it.
+//     (Text boxes don't need this mode — they carry their own always-on drag
+//     handle, see annotation-note-handle below, since they're separate DOM
+//     elements a mode switch isn't needed to target individually.)
 // 'none' makes the whole layer pass clicks straight through to whatever's
 // underneath (the abacus, the drag strip) — it only intercepts pointer
-// events while a tool is actually selected.
-export type AnnotationMode = 'none' | 'pencil' | 'text'
+// events while a tool is actually selected. Existing text boxes are the one
+// exception: they stay interactive (editable + draggable) regardless of
+// mode — see the explicit pointerEvents:'auto' on annotation-note-wrap.
+export type AnnotationMode = 'none' | 'pencil' | 'text' | 'move'
 
 export interface AnnotationLayerHandle {
   /** Wipes every stroke and text box (itself one undoable step). */
@@ -42,6 +48,19 @@ interface TextNote {
 }
 
 const STROKE_WIDTH = 3
+// How close (in canvas pixels) a click needs to land next to a stroke's
+// polyline to grab it in 'move' mode — a bit wider than the visible stroke
+// itself (STROKE_WIDTH) so grabbing a thin line doesn't require pixel-
+// perfect precision.
+const STROKE_HIT_RADIUS = 10
+
+// In-flight drag started from either a stroke (move mode) or a text note's
+// own drag handle (any mode) — tracked in a ref rather than state since it
+// changes every pointermove and never needs to trigger a render itself
+// (the state it drives — stroke points / note x,y — already does that).
+type DragState =
+  | { type: 'stroke'; index: number; startFrac: Point; originalPoints: Point[] }
+  | { type: 'note'; id: string; startFrac: Point; originX: number; originY: number }
 
 // How many past/future snapshots the annotation undo/redo stacks keep
 // before dropping the oldest — mirrors AbacusCanvas's own HISTORY_LIMIT.
@@ -59,6 +78,35 @@ function cloneStrokes(strokes: Stroke[]): Stroke[] {
 }
 function cloneNotes(notes: TextNote[]): TextNote[] {
   return notes.map((n) => ({ ...n }))
+}
+
+// Shortest distance from point p to the segment a-b — the building block
+// for hit-testing a click against a whole polyline stroke below.
+function distToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const lenSq = dx * dx + dy * dy
+  let t = lenSq === 0 ? 0 : ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq
+  t = Math.max(0, Math.min(1, t))
+  const cx = a.x + t * dx
+  const cy = a.y + t * dy
+  return Math.hypot(p.x - cx, p.y - cy)
+}
+
+// Finds the topmost (last-drawn) stroke whose polyline passes within
+// STROKE_HIT_RADIUS canvas-pixels of (px, py), for 'move' mode's grab
+// hit-test. Points are converted from their stored fractions to pixels at
+// the CURRENT canvas size, matching how they're actually drawn.
+function hitTestStroke(strokes: Stroke[], px: number, py: number, width: number, height: number): number {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const pts = strokes[i].points
+    for (let j = 0; j < pts.length - 1; j++) {
+      const a = { x: pts[j].x * width, y: pts[j].y * height }
+      const b = { x: pts[j + 1].x * width, y: pts[j + 1].y * height }
+      if (distToSegment({ x: px, y: py }, a, b) <= STROKE_HIT_RADIUS) return i
+    }
+  }
+  return -1
 }
 
 interface Props {
@@ -81,6 +129,7 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const strokesRef = useRef<Stroke[]>([])
   const drawingRef = useRef<Stroke | null>(null)
+  const dragRef = useRef<DragState | null>(null)
   const [notes, setNotes] = useState<TextNote[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
   // Mirrors `notes` state so pushHistory (called from plain callbacks, not
@@ -250,13 +299,65 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
         const id = `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
         setNotes((prev) => [...prev, { id, x: p.x, y: p.y, text: '', color }])
         setEditingId(id)
+      } else if (mode === 'move') {
+        const canvas = canvasRef.current
+        if (!canvas) return
+        const bbox = e.currentTarget.getBoundingClientRect()
+        const px = ((e.clientX - bbox.left) / bbox.width) * canvas.width
+        const py = ((e.clientY - bbox.top) / bbox.height) * canvas.height
+        const index = hitTestStroke(strokesRef.current, px, py, canvas.width, canvas.height)
+        if (index === -1) return
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        // One undo step for the whole drag, taken up front — matches the
+        // pencil/text tools' one-push-per-action granularity, so Ctrl+Z
+        // undoes the entire drag back to where the stroke started.
+        pushHistory()
+        dragRef.current = {
+          type: 'stroke',
+          index,
+          startFrac: toFraction(e.clientX, e.clientY),
+          originalPoints: strokesRef.current[index].points.map((p) => ({ ...p })),
+        }
       }
     },
     [mode, color, toFraction, redraw, pushHistory]
   )
 
+  // Starts dragging a text note via its own grab handle — independent of
+  // `mode`, since notes carry their own always-on handle rather than
+  // needing a dedicated tool the way strokes do (see the AnnotationMode
+  // comment above).
+  const handleNoteDragStart = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>, note: TextNote) => {
+      e.stopPropagation()
+      e.preventDefault()
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+      pushHistory()
+      dragRef.current = { type: 'note', id: note.id, startFrac: toFraction(e.clientX, e.clientY), originX: note.x, originY: note.y }
+    },
+    [toFraction, pushHistory]
+  )
+
   const handlePointerMove = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current
+      if (drag) {
+        const cur = toFraction(e.clientX, e.clientY)
+        const dx = cur.x - drag.startFrac.x
+        const dy = cur.y - drag.startFrac.y
+        if (drag.type === 'stroke') {
+          strokesRef.current[drag.index] = {
+            ...strokesRef.current[drag.index],
+            points: drag.originalPoints.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+          }
+          redraw()
+        } else {
+          const nx = drag.originX + dx
+          const ny = drag.originY + dy
+          setNotes((prev) => prev.map((n) => (n.id === drag.id ? { ...n, x: nx, y: ny } : n)))
+        }
+        return
+      }
       if (mode !== 'pencil' || !drawingRef.current) return
       drawingRef.current.points.push(toFraction(e.clientX, e.clientY))
       redraw()
@@ -264,7 +365,11 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
     [mode, toFraction, redraw]
   )
 
-  const finishStroke = useCallback(() => {
+  const handlePointerUp = useCallback(() => {
+    if (dragRef.current) {
+      dragRef.current = null
+      return
+    }
     if (!drawingRef.current) return
     strokesRef.current.push(drawingRef.current)
     drawingRef.current = null
@@ -291,24 +396,39 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
     [pushHistory]
   )
 
+  const cursor =
+    mode === 'pencil' ? 'crosshair' : mode === 'text' ? 'text' : mode === 'move' ? 'grab' : undefined
+
   return (
     <div
       ref={containerRef}
       className="annotation-layer"
-      style={{ pointerEvents: mode === 'none' ? 'none' : 'auto', cursor: mode === 'pencil' ? 'crosshair' : mode === 'text' ? 'text' : undefined }}
+      style={{ pointerEvents: mode === 'none' ? 'none' : 'auto', cursor }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={finishStroke}
-      onPointerLeave={finishStroke}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerUp}
     >
       <canvas ref={canvasRef} className="annotation-canvas" />
       {notes.map((n) => (
         <div
           key={n.id}
           className="annotation-note-wrap"
-          style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}
+          // Explicit 'auto' (not inherited) so a placed text box stays
+          // editable and draggable no matter what `mode` the layer itself
+          // is in — pointer-events is an inherited CSS property, so without
+          // this the box would silently go dead the moment no tool (or a
+          // different tool) is selected, since it would inherit 'none'/
+          // whatever the container's own value is instead of staying
+          // interactive on its own.
+          style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%`, pointerEvents: 'auto' }}
           onPointerDown={(e) => e.stopPropagation()}
         >
+          <div
+            className="annotation-note-handle"
+            title="Drag to move"
+            onPointerDown={(e) => handleNoteDragStart(e, n)}
+          />
           <textarea
             className="annotation-note"
             value={n.text}

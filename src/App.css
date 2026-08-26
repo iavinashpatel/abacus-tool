@@ -264,8 +264,7 @@
   min-width: 3ch;
   max-width: 60vw;
   background: transparent;
-  border: 1px dashed rgba(0, 0, 0, 0.35);
-  border-radius: 3px;
+  border: none;
   padding: 2px 5px;
   font: 600 20px/1.25 Georgia, 'Times New Roman', serif;
   resize: both;
@@ -274,8 +273,33 @@
 
 .annotation-note:focus {
   outline: none;
-  border-color: rgba(0, 0, 0, 0.55);
-  background: rgba(255, 255, 255, 0.35);
+}
+
+/* Small always-present grab handle for repositioning a placed text box —
+   deliberately faint until hovered/focused so it doesn't clutter the frame
+   the teacher is recording, but still discoverable. Sits just above the
+   note's top-left corner, mirroring the delete button's top-right spot. */
+.annotation-note-handle {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(28, 20, 13, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  cursor: grab;
+  opacity: 0.35;
+  transition: opacity 0.15s ease;
+}
+
+.annotation-note-wrap:hover .annotation-note-handle,
+.annotation-note-wrap:focus-within .annotation-note-handle {
+  opacity: 1;
+}
+
+.annotation-note-handle:active {
+  cursor: grabbing;
 }
 
 .annotation-note-remove {
