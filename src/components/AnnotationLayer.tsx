@@ -131,6 +131,16 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
         // Only fires for clicks on empty space — existing text boxes stop
         // propagation on their own pointerdown so they don't spawn a new
         // note underneath themselves (see the textarea below).
+        //
+        // preventDefault matters here: the click's target at dispatch time
+        // is this (non-focusable) div/canvas, not the textarea we're about
+        // to mount. Without this, the browser's own default mousedown
+        // behavior runs AFTER our synchronous React commit — which already
+        // focused the new textarea via autoFocus — and blurs it right back
+        // out because the *original* target wasn't focusable, instantly
+        // wiping the just-created empty note (see handleNoteBlur). This is
+        // what made the text tool silently do nothing on click.
+        e.preventDefault()
         const p = toFraction(e.clientX, e.clientY)
         const id = `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
         setNotes((prev) => [...prev, { id, x: p.x, y: p.y, text: '', color }])

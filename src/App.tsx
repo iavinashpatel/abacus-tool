@@ -455,6 +455,8 @@ export default function App() {
   useKeyboardShortcuts({
     onReset: handleReset,
     onClose: handleClose,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
   });
 
   return (
