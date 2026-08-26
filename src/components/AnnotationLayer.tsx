@@ -13,8 +13,11 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 export type AnnotationMode = 'none' | 'pencil' | 'text'
 
 export interface AnnotationLayerHandle {
-  /** Wipes every stroke and text box. */
+  /** Wipes every stroke and text box (itself one undoable step). */
   clear: () => void
+  /** Undo/redo scoped to annotations only — never touches bead history. */
+  undo: () => void
+  redo: () => void
 }
 
 // Stored as FRACTIONS of the container's current size (0..1), not raw
@@ -40,13 +43,38 @@ interface TextNote {
 
 const STROKE_WIDTH = 3
 
+// How many past/future snapshots the annotation undo/redo stacks keep
+// before dropping the oldest — mirrors AbacusCanvas's own HISTORY_LIMIT.
+const HISTORY_LIMIT = 100
+
+// One undo/redo step's worth of annotation state. Deep-copied on every
+// push/undo/redo so a later in-place mutation of strokesRef/notes can never
+// retroactively corrupt a snapshot already sitting in the history stacks.
+interface Snapshot {
+  strokes: Stroke[]
+  notes: TextNote[]
+}
+function cloneStrokes(strokes: Stroke[]): Stroke[] {
+  return strokes.map((s) => ({ points: s.points.map((p) => ({ ...p })), color: s.color }))
+}
+function cloneNotes(notes: TextNote[]): TextNote[] {
+  return notes.map((n) => ({ ...n }))
+}
+
 interface Props {
   mode: AnnotationMode
   color: string
+  /**
+   * Fired whenever the annotation-only undo/redo stacks change, mirroring
+   * AbacusCanvas's onHistoryChange — lets the host app's undo/redo
+   * button+shortcut disable/enable correctly when scoped to annotations
+   * (see App.tsx's effectiveUndo/effectiveRedo).
+   */
+  onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void
 }
 
 export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function AnnotationLayer(
-  { mode, color },
+  { mode, color, onHistoryChange },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -55,6 +83,17 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
   const drawingRef = useRef<Stroke | null>(null)
   const [notes, setNotes] = useState<TextNote[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
+  // Mirrors `notes` state so pushHistory (called from plain callbacks, not
+  // during render) can always read the LATEST committed notes without
+  // needing notes itself in its dependency array. Assigning during render
+  // (not in an effect) is safe here — it's a plain synchronous read-model
+  // update, not a side effect, so it's always current by the time any
+  // event handler below runs.
+  const notesRef = useRef(notes)
+  notesRef.current = notes
+  const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[] }>({ past: [], future: [] })
+  const onHistoryChangeRef = useRef(onHistoryChange)
+  onHistoryChangeRef.current = onHistoryChange
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current
@@ -98,17 +137,72 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
     return () => ro.disconnect()
   }, [redraw])
 
+  const notifyHistory = useCallback(() => {
+    const h = historyRef.current
+    onHistoryChangeRef.current?.(h.past.length > 0, h.future.length > 0)
+  }, [])
+
+  // Snapshots the CURRENT (pre-mutation) strokes+notes onto the undo stack
+  // and clears redo — call this right before the mutation it should be able
+  // to undo, same pattern AbacusCanvas's own pushHistory uses. Each call is
+  // one whole undoable step: one full pencil stroke (pushed once, at
+  // pen-down, not per point), or one note being added/removed — so Ctrl+Z
+  // erases an entire drawn line or an entire text box in one go, never a
+  // half-drawn line or a single keystroke.
+  const pushHistory = useCallback(() => {
+    const h = historyRef.current
+    h.past.push({ strokes: cloneStrokes(strokesRef.current), notes: cloneNotes(notesRef.current) })
+    if (h.past.length > HISTORY_LIMIT) h.past.shift()
+    h.future = []
+    notifyHistory()
+  }, [notifyHistory])
+
+  const undo = useCallback(() => {
+    const h = historyRef.current
+    if (!h.past.length) return
+    const prev = h.past.pop()!
+    h.future.push({ strokes: cloneStrokes(strokesRef.current), notes: cloneNotes(notesRef.current) })
+    if (h.future.length > HISTORY_LIMIT) h.future.shift()
+    strokesRef.current = prev.strokes
+    drawingRef.current = null
+    setNotes(prev.notes)
+    setEditingId(null)
+    redraw()
+    notifyHistory()
+  }, [redraw, notifyHistory])
+
+  const redo = useCallback(() => {
+    const h = historyRef.current
+    if (!h.future.length) return
+    const next = h.future.pop()!
+    h.past.push({ strokes: cloneStrokes(strokesRef.current), notes: cloneNotes(notesRef.current) })
+    if (h.past.length > HISTORY_LIMIT) h.past.shift()
+    strokesRef.current = next.strokes
+    drawingRef.current = null
+    setNotes(next.notes)
+    setEditingId(null)
+    redraw()
+    notifyHistory()
+  }, [redraw, notifyHistory])
+
   useImperativeHandle(
     ref,
     () => ({
       clear: () => {
+        // Only worth an undo step if there was actually something to lose —
+        // otherwise clearing an already-empty layer would leave a no-op
+        // entry on the stack.
+        if (strokesRef.current.length > 0 || notesRef.current.length > 0) pushHistory()
         strokesRef.current = []
         drawingRef.current = null
         setNotes([])
+        setEditingId(null)
         redraw()
       },
+      undo,
+      redo,
     }),
-    [redraw]
+    [redraw, pushHistory, undo, redo]
   )
 
   const toFraction = useCallback((clientX: number, clientY: number) => {
@@ -125,6 +219,10 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (mode === 'pencil') {
         e.currentTarget.setPointerCapture?.(e.pointerId)
+        // Snapshot BEFORE this stroke exists, once per pen-down — not per
+        // point in handlePointerMove — so undo removes the whole line just
+        // drawn in a single step, not one point at a time.
+        pushHistory()
         drawingRef.current = { points: [toFraction(e.clientX, e.clientY)], color }
         redraw()
       } else if (mode === 'text') {
@@ -141,13 +239,20 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
         // wiping the just-created empty note (see handleNoteBlur). This is
         // what made the text tool silently do nothing on click.
         e.preventDefault()
+        // Snapshot BEFORE this note exists — undo removes the whole text
+        // box (however much was typed into it) as one step, matching the
+        // pencil stroke's one-action-per-line granularity above. If the box
+        // ends up never typed into (see handleNoteBlur), the live state
+        // after that auto-drop already matches this snapshot, so the entry
+        // is a harmless no-op rather than a real undo step.
+        pushHistory()
         const p = toFraction(e.clientX, e.clientY)
         const id = `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
         setNotes((prev) => [...prev, { id, x: p.x, y: p.y, text: '', color }])
         setEditingId(id)
       }
     },
-    [mode, color, toFraction, redraw]
+    [mode, color, toFraction, redraw, pushHistory]
   )
 
   const handlePointerMove = useCallback(
@@ -178,9 +283,13 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, Props>(function
     setNotes((prev) => prev.filter((n) => n.id !== id || n.text.trim() !== ''))
   }, [])
 
-  const removeNote = useCallback((id: string) => {
-    setNotes((prev) => prev.filter((n) => n.id !== id))
-  }, [])
+  const removeNote = useCallback(
+    (id: string) => {
+      pushHistory()
+      setNotes((prev) => prev.filter((n) => n.id !== id))
+    },
+    [pushHistory]
+  )
 
   return (
     <div

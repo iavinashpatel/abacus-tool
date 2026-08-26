@@ -124,6 +124,11 @@ export default function App() {
       return DEFAULT_ANNOTATION_COLOR;
     }
   });
+  // Annotations (pencil strokes / text boxes) get their OWN undo/redo
+  // history, entirely separate from the abacus's `history` state above —
+  // see effectiveUndo/effectiveRedo below for how Ctrl+Z/Ctrl+Y and the
+  // toolbar buttons pick which one to act on based on annotationMode.
+  const [annotationHistory, setAnnotationHistory] = useState({ canUndo: false, canRedo: false });
   const annotationRef = useRef<AnnotationLayerHandle>(null);
   const abacusRef = useRef<AbacusCanvasHandle>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -390,8 +395,24 @@ export default function App() {
   const handleMinimize = useCallback(() => void getCurrentWindow().minimize(), []);
   const handleAddRod = useCallback(() => setRodCount((n) => Math.min(MAX_RODS, n + 1)), []);
   const handleRemoveRod = useCallback(() => setRodCount((n) => Math.max(MIN_RODS, n - 1)), []);
-  const handleUndo = useCallback(() => abacusRef.current?.undo(), []);
-  const handleRedo = useCallback(() => abacusRef.current?.redo(), []);
+  const handleAbacusUndo = useCallback(() => abacusRef.current?.undo(), []);
+  const handleAbacusRedo = useCallback(() => abacusRef.current?.redo(), []);
+  const handleAnnotationUndo = useCallback(() => annotationRef.current?.undo(), []);
+  const handleAnnotationRedo = useCallback(() => annotationRef.current?.redo(), []);
+  const handleAnnotationHistoryChange = useCallback((canUndo: boolean, canRedo: boolean) => {
+    setAnnotationHistory({ canUndo, canRedo });
+  }, []);
+  // Ctrl+Z/Ctrl+Y (and the toolbar's own Undo/Redo buttons) are scoped to
+  // whichever history is actually relevant right now: while a pencil/text
+  // tool is selected, they undo/redo annotations only, leaving bead moves
+  // untouched — and vice versa once you're back to "no tool" and moving
+  // beads. This is what "focus only on the sequence of annotation" means in
+  // practice: the mode you're actively in decides which stack gets it.
+  const annotating = annotationMode !== 'none';
+  const effectiveCanUndo = annotating ? annotationHistory.canUndo : history.canUndo;
+  const effectiveCanRedo = annotating ? annotationHistory.canRedo : history.canRedo;
+  const handleUndo = annotating ? handleAnnotationUndo : handleAbacusUndo;
+  const handleRedo = annotating ? handleAnnotationRedo : handleAbacusRedo;
   const handleToggleMute = useCallback(() => setMuted((m) => !m), []);
   const handleBackgroundChange = useCallback((dataUrl: string | null) => {
     setBgImage(dataUrl);
@@ -487,8 +508,8 @@ export default function App() {
         maxRods={MAX_RODS}
         onAddRod={handleAddRod}
         onRemoveRod={handleRemoveRod}
-        canUndo={history.canUndo}
-        canRedo={history.canRedo}
+        canUndo={effectiveCanUndo}
+        canRedo={effectiveCanRedo}
         onUndo={handleUndo}
         onRedo={handleRedo}
         muted={muted}
@@ -506,7 +527,12 @@ export default function App() {
         onMinimize={handleMinimize}
         onClose={handleClose}
       />
-      <AnnotationLayer ref={annotationRef} mode={annotationMode} color={annotationColor} />
+      <AnnotationLayer
+        ref={annotationRef}
+        mode={annotationMode}
+        color={annotationColor}
+        onHistoryChange={handleAnnotationHistoryChange}
+      />
       <ResizeHandles />
     </div>
   );
